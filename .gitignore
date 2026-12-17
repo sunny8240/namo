@@ -1,0 +1,56 @@
+# Dependencies and package-manager artifacts
+node_modules/
+.npm/
+
+# Environment and local credentials
+.env
+.env.*
+!.env.example
+
+# Expo / React Native generated output
+.expo/
+.expo-shared/
+dist/
+build/
+coverage/
+android/
+ios/
+
+# Logs and crash reports
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Mobile build artifacts and signing material
+*.apk
+*.aab
+*.ipa
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+credentials.json
+service-account*.json
+google-services.json
+GoogleService-Info.plist
+
+# Private or temporary documents and media
+*.bak
+*.tmp
+*.cache
+*.m4a
+*.wav
+*.webm
+database-backups/
+backups/
+private-documents/
+financial-documents/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.tsbuildinfo

@@ -1,0 +1,20 @@
+{
+  "name": "api",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node --import tsx src/index.ts"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^0.1.100",
+    "@nemo/shared": "1.0.0",
+    "dotenv": "^17",
+    "express": "^5",
+    "express-rate-limit": "^8",
+    "mongoose": "^8",
+    "multer": "^2",
+    "pdfjs-dist": "5.4.624",
+    "tsx": "^4.23.16",
+    "zod": "^4"
+  }
+}

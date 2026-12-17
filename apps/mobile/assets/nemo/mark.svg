@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="1024" height="1024">
+<defs><radialGradient id="mint" cx="40%" cy="25%" r="74%"><stop offset="0" stop-color="#caffed"/><stop offset="65%" stop-color="#6fedd1"/><stop offset="100%" stop-color="#20bba9"/></radialGradient></defs>
+<rect width="160" height="160" fill="#073F3B"/>
+<path d="M20 87C20 47 48 17 83 17C118 17 140 50 140 88C140 126 115 139 79 139C42 139 20 121 20 87Z" fill="url(#mint)"/>
+<path d="M44 46Q52 35 69 32" stroke="white" stroke-width="6" opacity=".7" stroke-linecap="round" fill="none"/>
+<g fill="#FFA799"><ellipse cx="46" cy="97" rx="11" ry="6"/><ellipse cx="114" cy="97" rx="11" ry="6"/></g>
+<g fill="#11352e"><ellipse cx="55" cy="78" rx="9" ry="12"/><ellipse cx="105" cy="78" rx="9" ry="12"/></g>
+<g fill="white"><circle cx="52" cy="74" r="3.4"/><circle cx="102" cy="74" r="3.4"/></g>
+<path d="M71 94Q80 105 89 94" stroke="#11352e" stroke-width="4" stroke-linecap="round" fill="none"/>
+<path d="M125 17L128 27L138 30L128 33L125 43L122 33L112 30L122 27Z" fill="#ffbe51"/>
+</svg>

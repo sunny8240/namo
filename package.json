@@ -1,0 +1,37 @@
+{
+  "name": "nemo",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "mobile": "npm start -w mobile",
+    "api": "npm start -w api",
+    "check": "tsc --noEmit && tsc -p apps/mobile --noEmit",
+    "test": "node --import tsx --test tests/nemo.test.ts",
+    "lint": "eslint apps packages tests"
+  },
+  "devDependencies": {
+    "@types/express": "^5",
+    "@types/multer": "^2",
+    "@types/node": "^22",
+    "@types/react": "~19.1.10",
+    "eslint": "^9",
+    "prettier": "^3",
+    "tsx": "^4",
+    "typescript": "~5.9.2",
+    "typescript-eslint": "^8"
+  },
+  "dependencies": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2"
+  },
+  "overrides": {
+    "expo-asset": "~58.0.21",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2"
+  }
+}

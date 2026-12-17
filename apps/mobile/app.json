@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "Nemo",
+    "slug": "nemo-wallet",
+    "version": "1.0.0",
+    "scheme": "nemofinance",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "dev.sunnysharma.nemofinance",
+      "permissions": [
+        "RECORD_AUDIO"
+      ],
+      "blockedPermissions": [
+        "android.permission.READ_CONTACTS",
+        "android.permission.WRITE_CONTACTS",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "allowBackup": false
+    },
+    "ios": {
+      "bundleIdentifier": "dev.sunnysharma.nemofinance"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Record a financial setup answer when you choose to speak."
+        }
+      ],
+      "expo-notifications"
+    ],
+    "icon": "./assets/icon.png"
+  }
+}

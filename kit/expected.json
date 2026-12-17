@@ -1,0 +1,50 @@
+[
+  {
+    "date": "2026-12-01",
+    "description": "Salary credit",
+    "amountPaise": 5000000,
+    "type": "income"
+  },
+  {
+    "date": "2026-12-02",
+    "description": "Rent",
+    "amountPaise": 1200000,
+    "type": "expense"
+  },
+  {
+    "date": "2026-12-03",
+    "description": "Grocery market",
+    "amountPaise": 500000,
+    "type": "expense"
+  },
+  {
+    "date": "2026-12-04",
+    "description": "Metro pass",
+    "amountPaise": 300000,
+    "type": "expense"
+  },
+  {
+    "date": "2026-12-05",
+    "description": "Electricity",
+    "amountPaise": 200000,
+    "type": "expense"
+  },
+  {
+    "date": "2026-12-06",
+    "description": "Streaming subscription",
+    "amountPaise": 50000,
+    "type": "expense"
+  },
+  {
+    "date": "2026-12-07",
+    "description": "Clothing",
+    "amountPaise": 150000,
+    "type": "expense"
+  },
+  {
+    "date": "2026-12-08",
+    "description": "Cafe",
+    "amountPaise": 100000,
+    "type": "expense"
+  }
+]
