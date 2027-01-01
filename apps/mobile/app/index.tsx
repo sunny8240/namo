@@ -1,5 +1,7 @@
+import { StatusBar } from "expo-status-bar";
 import React, { useState, useEffect, useRef } from "react";
 import {
+  Pressable,
   View,
   ScrollView,
   KeyboardAvoidingView,
@@ -12,44 +14,30 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import * as Notifications from "expo-notifications";
 import { useForm, Controller } from "react-hook-form";
 import { summary, type Space } from "@nemo/shared";
-import {
-  config,
-  connect,
-  disconnect,
-  restoreConnection,
-  supa,
-  load,
-  persist,
-  query,
-  reset,
-  schedule,
-} from "../src/runtime";
+import { connect, supa, load, persist, query, schedule } from "../src/runtime";
 import {
   Nemo,
   T,
-  Box,
   Btn,
   Field,
   styles,
   teal,
   bg,
   Busy,
-  fail,
   muted,
-  confirm,
-  mint,
+  fail,
 } from "../src/ui";
 import { Setup } from "../src/setup";
 import { Main } from "../src/main";
 import type { Ctx } from "../src/types";
 export default function Index() {
   const [snap, set] = useState<{ data: Space; rev: number }>(),
-    [demo, offline] = useState(false),
     [loading, wait] = useState(true),
     [editing, edit] = useState(false),
     [page, go] = useState("Welcome");
   const busy = useRef(false);
-  const [endpoint, endpointSet] = useState("");
+  const [cover, setCover] = useState(false);
+  const demo = false;
   const {
     control,
     getValues,
@@ -57,11 +45,11 @@ export default function Index() {
   } = useForm({
     defaultValues: { email: "", password: "" },
   });
-  async function enter(local = false, fresh = false) {
+  async function enter() {
     wait(true);
     try {
-      const data = await load(local, fresh);
-      offline(local);
+      const data = await load(false);
+
       set(data);
       edit(false);
       schedule(data.data.prefs).catch(() => {});
@@ -80,7 +68,6 @@ export default function Index() {
     set(undefined);
     go("Welcome");
     edit(false);
-    offline(false);
   }
   useEffect(() => {
     async function link(url: string | null) {
@@ -106,7 +93,7 @@ export default function Index() {
     });
     (async () => {
       try {
-        await restoreConnection();
+        if(!supa)await connect("https://nemo-ai-backend.onrender.com");
         if (await link((await Linking.getInitialURL()) ?? null)) return;
         if ((await supa?.auth.getSession())?.data.session) await enter();
       } catch (e) {
@@ -132,7 +119,11 @@ export default function Index() {
     return () => b.remove();
   }, [editing, page, snap]);
   async function auth() {
-    if (!supa) return;
+    if (!supa)
+      return Alert.alert(
+        "Connection unavailable",
+        "Restart Nemo to reconnect.",
+      );
     const { email, password } = getValues();
     wait(true);
     try {
@@ -222,6 +213,42 @@ export default function Index() {
   const ctx: Ctx | undefined = snap
     ? { s: snap.data, save, demo, logout, edit }
     : undefined;
+  if (!loading && !ctx && page === "Welcome")
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#083C37" }}>
+        <StatusBar style="light" />
+        <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 24 }}>
+          <View
+            style={{
+              flex: 1,
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 22,
+              paddingVertical: 34,
+            }}
+          >
+            <Nemo size={232} mood="jar" />
+            <T b size={27} center color="white">
+              Ask me before you{"\n"}spend. I’ll check.
+            </T>
+          </View>
+          <Btn
+            title="Get started"
+            kind="yellow"
+            on={() => go("Create account")}
+          />
+          <Pressable
+            accessibilityRole="button"
+            style={{ padding: 20 }}
+            onPress={() => go("Sign in")}
+          >
+            <T center color="#D5F5EE" b>
+              I already have an account
+            </T>
+          </Pressable>
+        </ScrollView>
+      </SafeAreaView>
+    );
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: bg }}>
       <KeyboardAvoidingView
@@ -237,6 +264,9 @@ export default function Index() {
               nemo
             </T>
             <Busy />
+            <T color={muted}>
+              Connecting to Nemo… The first connection can take a minute.
+            </T>
           </View>
         ) : ctx ? (
           editing || !ctx.s.ready ? (
@@ -252,134 +282,16 @@ export default function Index() {
               { flexGrow: 1, justifyContent: "center" },
             ]}
           >
-            {page === "Welcome" ? (
-              <>
-                <Box color={mint}>
-                  <T b size={23}>
-                    nemo
-                  </T>
-                  <View style={{ alignItems: "center" }}>
-                    <Nemo size={210} />
-                  </View>
-                  <T size={34} b>
-                    What's left after payday?
-                  </T>
-                  <T size={17}>
-                    See your spending, protect your goals and try a purchase
-                    before you make it.
-                  </T>
-                </Box>
-                {supa ? (
-                  <>
-                    <Btn
-                      title="Create account"
-                      on={() => go("Create account")}
-                    />
-                    <Btn title="Sign in" kind="soft" on={() => go("Sign in")} />
-                  </>
-                ) : (
-                  <T color={muted}>
-                    Offline preview · Use fictional data on this device. Connect
-                    your own server for accounts, Gemini and voice.
-                  </T>
-                )}
-                <Btn
-                  title="Open offline demo"
-                  on={() => enter(true)}
-                  kind={supa ? "soft" : "primary"}
-                />
-                <Btn
-                  title="Start a blank local plan"
-                  kind="bare"
-                  on={() =>
-                    confirm("Replace the local demo with an empty plan?", () =>
-                      enter(true, true),
-                    )
-                  }
-                />
-                <Btn
-                  title="Restore sample data"
-                  kind="bare"
-                  on={() =>
-                    confirm("Replace all local demo entries?", () => {
-                      void reset()
-                        .then(() => enter(true))
-                        .catch(fail);
-                    })
-                  }
-                />
-                {supa ? (
-                  <>
-                    <T center color={muted} size={12}>
-                      {config.api}
-                    </T>
-                    {!process.env.EXPO_PUBLIC_API_URL && (
-                      <Btn
-                        title="Disconnect server"
-                        kind="bare"
-                        on={() =>
-                          confirm("Remove this connection?", async () => {
-                            wait(true);
-                            try {
-                              await disconnect();
-                            } catch (e) {
-                              fail(e);
-                            } finally {
-                              wait(false);
-                            }
-                          })
-                        }
-                      />
-                    )}
-                  </>
-                ) : (
-                  <Btn
-                    title="Connect my server"
-                    kind="soft"
-                    on={() => go("Connect")}
-                  />
-                )}
-              </>
-            ) : page === "Connect" ? (
-              <>
-                <Nemo />
-                <T b size={27}>
-                  Connect to Nemo
-                </T>
-                <T>
-                  Only use a server you control. It receives login tokens,
-                  records, documents and audio. Never enter secret keys here.
-                </T>
-                <Field
-                  label="Server origin"
-                  v={endpoint}
-                  set={endpointSet}
-                  hint="https://your-api.example.com"
-                />
-                <Btn
-                  title="Connect securely"
-                  on={async () => {
-                    wait(true);
-                    try {
-                      await connect(endpoint);
-                      go("Welcome");
-                    } catch (e) {
-                      fail(e);
-                    } finally {
-                      wait(false);
-                    }
-                  }}
-                />
-                <Btn title="Cancel" kind="bare" on={() => go("Welcome")} />
-              </>
-            ) : page === "Retry" ? (
+            {page === "Retry" ? (
               <>
                 <Btn title="Retry connection" on={() => enter()} />
                 <Btn title="Sign out" on={logout} kind="bare" />
               </>
             ) : (
               <>
-                <Nemo />
+                <View style={{ alignItems: "center" }}>
+                  <Nemo size={132} mood={cover ? "hide" : "wave"} />
+                </View>
                 <T size={30} b>
                   {page}
                 </T>
@@ -403,6 +315,7 @@ export default function Index() {
                     render={({ field }) => (
                       <Field
                         label="Password"
+                        onFocusChange={setCover}
                         secret
                         v={field.value}
                         set={field.onChange}

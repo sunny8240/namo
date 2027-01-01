@@ -1,18 +1,24 @@
+import * as Picker from "expo-document-picker";
+import * as FS from "expo-file-system/legacy";
+import { VoiceInput } from "./voice";
+import { upload } from "./forms";
+import { bankDraft, receiptDraft, chat, same } from "@nemo/shared";
 import React, { useState, useRef, useEffect } from "react";
 import {
+  TextInput,
   ScrollView,
   View,
   Pressable,
   BackHandler,
   Alert,
   Switch,
-  TextInput,
-  type ScrollViewInstance,
 } from "react-native";
 import {
   House,
-  ArrowLeftRight,
-  ChartPie,
+  Camera,
+  Mic,
+  SquarePen,
+  ArrowUp,
   UserRound,
   Eye,
   EyeOff,
@@ -26,12 +32,12 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Wallet,
-  Send,
   History,
 } from "lucide-react-native";
 import * as Notifications from "expo-notifications";
 import {
-  answer,
+  privateMessage,
+  type ChatResult,
   cash,
   iso,
   uid,
@@ -71,6 +77,8 @@ import type { Ctx } from "./types";
 const tabs = ["Home", "Activity", "Nemo", "Plan", "Profile"] as const;
 type Tab = (typeof tabs)[number];
 type Panel =
+  | "voice"
+  | "receipt"
   | "payment"
   | "import"
   | "budget"
@@ -124,9 +132,17 @@ function Pair({
     </Line>
   );
 }
+function entrySummary(s: Space, id: string) {
+  const row = s.rows.find((r) => r.id === id);
+  return row
+    ? row.name + " · " + cash(row.value) + " · " + row.cat + " · " + row.date
+    : "Entry removed";
+}
 export function Main(ctx: Ctx) {
   const { s, save, demo, edit, logout } = ctx,
     p = s.profile;
+  const [goals, showGoals] = useState(false);
+  const [scanning, scan] = useState(false);
   const [tab, A] = useState<Tab>("Home"),
     [panel, M] = useState<Panel>(null),
     [period, H] = useState(iso().slice(0, 7)),
@@ -143,11 +159,15 @@ export function Main(ctx: Ctx) {
     [question, W] = useState(""),
     [busy, B] = useState(false),
     [mode, L] = useState(""),
-    [action, X] = useState(""),
+    [action, X] = useState<
+      (ChatResult & { period: string; thread: string }) | null
+    >(null),
+    [pending, setPending] = useState(""),
     [limit, U] = useState(30);
   const hidden = ui((u) => u.hidden),
     toggle = ui((u) => u.toggle);
-  const ref = useRef<ScrollViewInstance>(null);
+  const sending = useRef(false);
+  const ref = useRef<React.ElementRef<typeof ScrollView>>(null);
   const a = summary(s, period),
     rows = s.rows
       .filter((r) => r.date.startsWith(period))
@@ -166,7 +186,8 @@ export function Main(ctx: Ctx) {
     H(iso(d).slice(0, 7));
     U(30);
   }
-  function nav(t: Tab) {
+  function nav(t: Tab, goalPage = false) {
+    showGoals(goalPage);
     M(null);
     A(t);
     Q("");
@@ -188,6 +209,7 @@ export function Main(ctx: Ctx) {
   }, []);
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (busy) return true;
       if (tab !== "Home") {
         nav("Home");
         return true;
@@ -195,7 +217,7 @@ export function Main(ctx: Ctx) {
       return false;
     });
     return () => sub.remove();
-  }, [tab]);
+  }, [tab, busy]);
   function entry(r: Partial<Row>) {
     D(r);
     M("payment");
@@ -312,23 +334,75 @@ export function Main(ctx: Ctx) {
       })}
     </Line>
   );
+  async function receipt() {
+    let uri = "";
+    scan(true);
+    try {
+      const r = await Picker.getDocumentAsync({
+        type: ["image/jpeg", "image/png"],
+        copyToCacheDirectory: true,
+      });
+      if (r.canceled) return;
+      const file = r.assets[0];
+      uri = file.uri;
+      if (
+        !file.mimeType ||
+        !["image/jpeg", "image/png"].includes(file.mimeType) ||
+        (file.size || 0) > 5242880
+      )
+        throw Error("Select a PNG or JPEG up to 5 MB.");
+      const data = receiptDraft.parse(
+        await upload(
+          uri,
+          "receipt" + (file.mimeType === "image/png" ? ".png" : ".jpg"),
+          file.mimeType,
+          "/receipt",
+        ),
+      );
+      entry({
+        name: data.name,
+        value: data.value,
+        cat: data.cat,
+        date: data.date || iso(),
+        type: "Expense",
+      });
+    } catch (e) {
+      fail(e);
+    } finally {
+      scan(false);
+      if (uri) void FS.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    }
+  }
   async function ask(q: string) {
-    if (!q.trim() || busy) return;
+    q = q.trim();
+    if (!q || sending.current) return;
+    const sms = bankDraft(q);
+    if (sms) {
+      W("");
+      entry(sms);
+      return;
+    }
+    if (privateMessage(q))
+      return Alert.alert(
+        "Remove private details",
+        "Use just an amount and description. Do not paste bank messages or private codes.",
+      );
     if (q.length > 500)
       return Alert.alert("Keep the question under 500 characters.");
+    sending.current = true;
+    setPending(q);
+    W("");
     B(true);
     try {
-      const result = demo
-        ? {
-            reply: answer(
-              s,
-              period,
-              q,
-              messages.filter((m) => m.user).map((m) => m.text),
-            ),
-            mode: "Offline calculator",
-          }
-        : await call("/chat", { period, question: q, thread });
+      const draft = chat(s, period, q);
+      const result =
+        draft.action === "expense"
+          ? { ...draft, mode: "Review before saving" }
+          : await call("/chat", { period, question: q, thread });
+      if (typeof result?.reply !== "string" || !result.reply.trim())
+        throw Error("No reply received. Please try again.");
+      if (/unavailable|offline|fallback|calculator/i.test(result.mode || ""))
+        throw Error("Gemini is unavailable. Your message is ready to retry.");
       const updated = {
         id: thread,
         messages: [
@@ -346,13 +420,17 @@ export function Main(ctx: Ctx) {
           ),
         })
       ) {
-        W("");
         L(result.mode);
-        X(result.action || "");
+        X({ ...result, period, thread });
+      } else {
+        W(q);
       }
     } catch (e) {
+      W(q);
       fail(e);
     } finally {
+      sending.current = false;
+      setPending("");
       B(false);
     }
   }
@@ -364,11 +442,12 @@ export function Main(ctx: Ctx) {
       <Pressable
         accessibilityLabel="Previous month"
         style={{ padding: 11 }}
+        disabled={busy}
         onPress={() => change(-1)}
       >
         <ChevronLeft color={teal} />
       </Pressable>
-      <Pressable onPress={() => H(iso().slice(0, 7))}>
+      <Pressable disabled={busy} onPress={() => H(iso().slice(0, 7))}>
         <T size={16} b>
           {label}
         </T>
@@ -376,6 +455,7 @@ export function Main(ctx: Ctx) {
       <Pressable
         accessibilityLabel="Next month"
         style={{ padding: 11 }}
+        disabled={busy}
         onPress={() => change(1)}
       >
         <ChevronRight color={teal} />
@@ -384,46 +464,111 @@ export function Main(ctx: Ctx) {
   );
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ paddingHorizontal: 20, paddingTop: 9 }}>
-        <Line>
-          <View style={{ flex: 1 }}>
-            <T color={teal} b size={12}>
-              {demo ? "NEMO   /   OFFLINE DEMO" : "NEMO   /   PERSONAL"}
-            </T>
-            <T size={25} b>
-              {tab === "Home"
-                ? "Hi, " + (p.name.split(" ")[0] || "there")
-                : tab === "Nemo"
-                  ? "Ask Nemo"
-                  : tab}
-            </T>
-          </View>
-          {tab === "Nemo" ? (
+      <View style={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 6 }}>
+        {tab === "Nemo" ? (
+          <Line>
+            <Nemo size={58} mood={busy ? "think" : "idle"} />
+            <View style={{ flex: 1 }}>
+              <T size={21} b>
+                Nemo
+              </T>
+              <T color={muted} size={12}>
+                {busy ? "Checking your numbers…" : label}
+              </T>
+            </View>
             <Pressable
               disabled={busy}
-              accessibilityLabel="Chat history"
+              accessibilityLabel="Past chats"
+              hitSlop={8}
+              style={{ padding: 9 }}
               onPress={history}
-              style={{ padding: 12 }}
             >
-              <History color={teal} />
+              <History size={22} color={teal} />
             </Pressable>
-          ) : (
             <Pressable
-              onPress={() => nav("Profile")}
-              style={{ backgroundColor: mint, padding: 14, borderRadius: 25 }}
+              disabled={busy}
+              accessibilityLabel="New chat"
+              hitSlop={6}
+              style={{ padding: 9 }}
+              onPress={() => {
+                J(uid());
+                L("");
+                X(null);
+                W("");
+              }}
             >
-              <UserRound color={teal} size={21} />
+              <SquarePen size={22} color={teal} />
             </Pressable>
-          )}
-        </Line>
-        {tab !== "Profile" && monthPicker}
+          </Line>
+        ) : (
+          <>
+            <Line>
+              <View style={{ flex: 1 }}>
+                <T b size={26}>
+                  {tab === "Home"
+                    ? "Hi, " + (p.name.split(" ")[0] || "there")
+                    : tab === "Profile"
+                      ? "Me"
+                      : "Money"}
+                </T>
+              </View>
+              {tab !== "Profile" && (
+                <Pressable
+                  accessibilityLabel="Import statement"
+                  style={{ padding: 10 }}
+                  onPress={() => M("import")}
+                >
+                  <FileUp color={teal} size={22} />
+                </Pressable>
+              )}
+            </Line>
+            {(tab === "Activity" || tab === "Plan") && (
+              <View
+                style={{
+                  flexDirection: "row",
+                  backgroundColor: "#D7EBE5",
+                  padding: 4,
+                  borderRadius: 28,
+                  marginVertical: 8,
+                }}
+              >
+                {["Activity", "Budgets", "Goals"].map((t, i) => {
+                  const selected =
+                    tab === "Activity" ? i === 0 : goals ? i === 2 : i === 1;
+                  return (
+                    <Pressable
+                      key={t}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected }}
+                      onPress={() =>
+                        nav(i === 0 ? "Activity" : "Plan", i === 2)
+                      }
+                      style={{
+                        flex: 1,
+                        paddingVertical: 12,
+                        backgroundColor: selected ? "white" : "transparent",
+                        borderRadius: 24,
+                      }}
+                    >
+                      <T center b={selected} size={14}>
+                        {t}
+                      </T>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+            {tab !== "Profile" && monthPicker}
+          </>
+        )}
       </View>
       <ScrollView
         ref={ref}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.page, { paddingTop: 6 }]}
         onContentSizeChange={() => {
-          if (tab === "Nemo" && messages.length) ref.current?.scrollToEnd();
+          if (tab === "Nemo" && (messages.length || busy))
+            ref.current?.scrollToEnd();
         }}
       >
         {tab === "Home" && (
@@ -522,7 +667,7 @@ export function Main(ctx: Ctx) {
               </Box>
             )}
             {!hidden && s.goals[0] && (
-              <Pressable onPress={() => nav("Plan")}>
+              <Pressable onPress={() => nav("Plan", true)}>
                 <Box>
                   <Progress item={s.goals[0]} />
                 </Box>
@@ -539,7 +684,30 @@ export function Main(ctx: Ctx) {
         )}
         {tab === "Activity" && (
           <>
-            {quick}
+            <Line>
+              {(["Expense", "Income"] as const).map((t, i) => (
+                <Pressable
+                  key={t}
+                  onPress={() => entry({ type: t })}
+                  style={{
+                    flex: 1,
+                    backgroundColor: i ? "#C3F0E0" : "#D3F4E9",
+                    borderRadius: 26,
+                    padding: 15,
+                  }}
+                >
+                  <T center b>
+                    {i ? "+ Income" : "− Expense"}
+                  </T>
+                </Pressable>
+              ))}
+            </Line>
+            <Line>
+              <T b color={teal}>
+                In {show(a.income)}
+              </T>
+              <T b>Out {show(a.spent)}</T>
+            </Line>
             <Field
               label="Search payments"
               v={search}
@@ -558,7 +726,7 @@ export function Main(ctx: Ctx) {
             )}
           </>
         )}
-        {tab === "Plan" && (
+        {tab === "Plan" && !goals && (
           <>
             <Line>
               <T b size={20}>
@@ -584,6 +752,10 @@ export function Main(ctx: Ctx) {
                 </Pressable>
               );
             })}
+          </>
+        )}
+        {tab === "Plan" && goals && (
+          <>
             <Line>
               <T size={20} b>
                 Savings goals
@@ -619,142 +791,164 @@ export function Main(ctx: Ctx) {
                 </Line>
               </Box>
             ))}
-            <Btn title="Try a purchase" kind="yellow" on={purchase} />
           </>
         )}
         {tab === "Nemo" && (
           <>
-            {!messages.length && (
-              <View
-                style={{
-                  backgroundColor: mint,
-                  borderRadius: 26,
-                  padding: 20,
-                  gap: 16,
-                  overflow: "hidden",
-                }}
-              >
-                <View
-                  style={{ alignItems: "center", flexDirection: "row", gap: 12 }}
-                >
-                  <Nemo mood="wave" size={92} />
-                  <View style={{ flex: 1, gap: 5 }}>
-                    <T size={21} b>
-                      What’s on your mind?
-                    </T>
-                    <T size={13} color={muted}>
-                      {demo
-                        ? "Ask about this month using your saved offline numbers."
-                        : "Nemo combines this month’s ledger with your plans and goals."}
-                    </T>
-                  </View>
-                </View>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                  {[
-                    "Where am I spending most?",
-                    "Can I afford ₹4,000?",
-                    "How much is left?",
-                    "Show my savings goals",
-                  ].map((q) => (
-                    <Pressable
-                      key={q}
-                      disabled={busy}
-                      accessibilityRole="button"
-                      onPress={() => ask(q)}
-                      style={({ pressed }) => ({
-                        width: "47.5%",
-                        minHeight: 58,
-                        borderRadius: 16,
-                        backgroundColor: "white",
-                        paddingHorizontal: 12,
-                        paddingVertical: 10,
-                        justifyContent: "center",
-                        opacity: pressed ? 0.72 : busy ? 0.45 : 1,
-                      })}
-                    >
-                      <T size={13} b>
-                        {q}
-                      </T>
-                    </Pressable>
-                  ))}
-                </View>
+            {!messages.length && !busy && (
+              <View style={{ gap: 11, paddingTop: 26 }}>
+                <T size={22} b center>
+                  What’s on your mind{p.name ? ", " + p.name.split(" ")[0] : ""}
+                  ?
+                </T>
+                <View style={{ height: 3 }} />
+                {[
+                  "How much do I have left this month?",
+                  "Where am I spending the most?",
+                  "How much should I save from my pay?",
+                  "Am I spending more than I earn?",
+                ].map((q) => (
+                  <Pressable
+                    key={q}
+                    disabled={busy || !!question.trim()}
+                    onPress={() => ask(q)}
+                    style={{
+                      backgroundColor: "white",
+                      padding: 16,
+                      borderRadius: 19,
+                    }}
+                  >
+                    <Line>
+                      <View style={{ flex: 1 }}>
+                        <T b size={14}>
+                          {q}
+                        </T>
+                      </View>
+                      <View
+                        style={{
+                          backgroundColor: teal,
+                          borderRadius: 15,
+                          padding: 4,
+                        }}
+                      >
+                        <ArrowUp color="white" size={15} />
+                      </View>
+                    </Line>
+                  </Pressable>
+                ))}
+                <T center color={muted} size={12}>
+                  Gemini may process your question. Keep private codes out of
+                  chat.
+                </T>
               </View>
             )}
-            {messages.map((m, i) => (
+            {(pending
+              ? [...messages, { user: true, text: pending }]
+              : messages
+            ).map((m, i) => (
               <View
                 key={i}
                 style={{
-                  flexDirection: m.user ? "row-reverse" : "row",
-                  alignItems: "flex-end",
-                  gap: 8,
+                  maxWidth: "92%",
+                  alignSelf: m.user ? "flex-end" : "flex-start",
                 }}
               >
-                {!m.user && <Nemo mood="idle" size={34} />}
                 <View
                   style={{
-                    maxWidth: "78%",
+                    padding: 14,
+                    gap: 5,
+                    borderRadius: 21,
                     backgroundColor: m.user ? teal : "white",
-                    borderRadius: m.user ? 19 : 19,
-                    borderBottomRightRadius: m.user ? 5 : 19,
-                    borderBottomLeftRadius: m.user ? 19 : 5,
-                    paddingHorizontal: 15,
-                    paddingVertical: 12,
-                    borderWidth: m.user ? 0 : 1,
-                    borderColor: "#DCE9E4",
+                    borderBottomRightRadius: m.user ? 5 : 21,
+                    borderBottomLeftRadius: m.user ? 21 : 5,
                   }}
                 >
-                  <T color={m.user ? "white" : ink}>{m.text}</T>
+                  {!m.user && /^\d{4}-\d{2} +·/.test(m.text) && (
+                    <T size={12} b color={teal}>
+                      Nemo · {m.text.slice(0, 7)}
+                    </T>
+                  )}
+                  <T color={m.user ? "white" : ink}>
+                    {"entryId" in m && m.entryId
+                      ? entrySummary(s, m.entryId)
+                      : m.user
+                        ? m.text
+                        : m.text.replace(/^\d{4}-\d{2} +· +/, "")}
+                  </T>
+                  {"entryId" in m &&
+                    m.entryId &&
+                    s.rows.some((r) => r.id === m.entryId) && (
+                      <Btn
+                        title="Undo entry"
+                        kind="bare"
+                        disabled={busy}
+                        on={() =>
+                          confirm(
+                            "Remove this entry from Activity?",
+                            () =>
+                              void write({
+                                rows: s.rows.filter((r) => r.id !== m.entryId),
+                              }),
+                            "Remove",
+                          )
+                        }
+                      />
+                    )}
                 </View>
               </View>
             ))}
             {busy ? (
-              <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-                <Nemo mood="think" size={38} />
-                <View
-                  style={{
-                    backgroundColor: "white",
-                    borderRadius: 19,
-                    borderBottomLeftRadius: 5,
-                    borderWidth: 1,
-                    borderColor: "#DCE9E4",
-                    paddingHorizontal: 15,
-                    paddingVertical: 12,
-                  }}
-                >
-                  <T color={muted}>Checking your numbers…</T>
-                </View>
-              </View>
+              <Line>
+                <Nemo mood="think" size={68} />
+                <T>Checking your numbers…</T>
+              </Line>
             ) : messages.length > 0 ? (
               <>
-                <View style={{ alignItems: "flex-start", gap: 8 }}>
-                  <T color={muted} size={12}>
-                    {mode || "Saved conversation"} · Estimates only
-                  </T>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() =>
-                      action === "plan"
-                        ? nav("Plan")
-                        : action === "activity"
-                          ? nav("Activity")
-                          : purchase()
-                    }
-                    style={{
-                      backgroundColor: "#DBF1E9",
-                      borderRadius: 14,
-                      paddingHorizontal: 14,
-                      paddingVertical: 11,
-                    }}
-                  >
-                    <T b size={13} color={teal}>
-                      {action === "plan"
-                        ? "Open plan"
-                        : action === "activity"
-                          ? "Check activity"
-                          : "Try a price"}
-                    </T>
-                  </Pressable>
-                </View>
+                <T color={muted} size={12}>
+                  {mode || "Saved conversation"} · Estimates only
+                </T>
+                {action?.period === period &&
+                  action.thread === thread &&
+                  action.action && (
+                    <Btn
+                      kind="soft"
+                      title={
+                        action.action === "expense"
+                          ? "Review expense"
+                          : action.action === "plan"
+                            ? "Open plan"
+                            : action.action === "activity"
+                              ? "View activity"
+                              : "Review price"
+                      }
+                      on={() => {
+                        switch (action.action) {
+                          case "expense":
+                            entry({
+                              type: "Expense",
+                              value: action.value,
+                              cat: action.category,
+                              name: action.description,
+                              date: iso().startsWith(period)
+                                ? iso()
+                                : period + "-01",
+                            });
+                            X(null);
+                            break;
+                          case "plan":
+                            nav("Plan");
+                            break;
+                          case "activity":
+                            nav("Activity");
+                            break;
+                          case "simulate":
+                            V(action.value || 0);
+                            M("simulate");
+                            break;
+                        }
+                      }}
+                    />
+                  )}
               </>
             ) : null}
           </>
@@ -798,75 +992,71 @@ export function Main(ctx: Ctx) {
         )}
       </ScrollView>
       {tab === "Nemo" && (
-        <View
-          style={{
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-            backgroundColor: "rgba(242,247,244,0.96)",
-          }}
-        >
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "flex-end",
-              gap: 8,
-              backgroundColor: "white",
-              borderWidth: 1,
-              borderColor: "#C6DDD5",
-              borderRadius: 22,
-              paddingLeft: 15,
-              paddingRight: 6,
-              paddingVertical: 6,
-            }}
-          >
+        <View style={{ paddingHorizontal: 14, paddingVertical: 10 }}>
+          <Line>
+            <Pressable
+              accessibilityLabel="Add receipt"
+              disabled={busy}
+              style={{ padding: 8 }}
+              onPress={() => M("receipt")}
+            >
+              <Camera color={teal} size={24} />
+            </Pressable>
             <TextInput
-              accessibilityLabel="Ask about this month"
+              accessibilityLabel="Message Nemo"
+              editable={!busy}
               value={question}
               onChangeText={W}
-              placeholder="Ask about this month…"
-              placeholderTextColor="#729089"
+              maxLength={500}
               multiline
-              onSubmitEditing={() => void ask(question)}
+              placeholderTextColor={muted}
+              placeholder="Ask or paste a bank SMS"
               style={{
                 flex: 1,
-                minHeight: 42,
-                maxHeight: 96,
+                backgroundColor: "white",
                 color: ink,
-                fontSize: 16,
-                paddingVertical: 9,
+                fontSize: 15,
+                minHeight: 50,
+                maxHeight: 118,
+                paddingHorizontal: 17,
+                paddingVertical: 12,
+                borderRadius: 25,
               }}
             />
             <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Send"
-              disabled={busy || !question.trim()}
-              onPress={() => ask(question)}
-              style={({ pressed }) => ({
-                width: 44,
-                height: 44,
-                borderRadius: 22,
-                backgroundColor: teal,
-                alignItems: "center",
-                justifyContent: "center",
-                opacity: busy || !question.trim() ? 0.45 : pressed ? 0.7 : 1,
-              })}
+              accessibilityLabel={question.trim() ? "Send" : "Voice message"}
+              disabled={busy}
+              style={{
+                padding: 14,
+                borderRadius: 27,
+                backgroundColor: busy ? muted : "#073F3B",
+              }}
+              onPress={() => (question.trim() ? ask(question) : M("voice"))}
             >
-              <Send size={19} color="white" />
+              {question.trim() ? (
+                <ArrowUp size={22} color="white" />
+              ) : (
+                <Mic size={22} color="white" />
+              )}
             </Pressable>
-          </View>
+          </Line>
         </View>
       )}
       <View
         style={{
           flexDirection: "row",
-          paddingVertical: 7,
-          backgroundColor: "white",
           alignItems: "center",
+          backgroundColor: "white",
+          padding: 6,
+          borderRadius: 36,
+          marginHorizontal: 12,
+          marginBottom: 9,
+          elevation: 3,
         }}
       >
-        {tabs.map((t, i) => {
-          const Icon = [House, ArrowLeftRight, Wallet, ChartPie, UserRound][i],
-            active = tab === t;
+        {(["Home", "Activity", "Nemo", "Profile"] as const).map((t, i) => {
+          const Icon = [House, Wallet, Wallet, UserRound][i],
+            active = tab === t || (t === "Activity" && tab === "Plan");
           return (
             <Pressable
               key={t}
@@ -874,24 +1064,25 @@ export function Main(ctx: Ctx) {
               accessibilityState={{ selected: active }}
               disabled={busy}
               onPress={() => nav(t)}
-              style={{ flex: 1, alignItems: "center", gap: 3 }}
+              style={{
+                flex: 1,
+                alignItems: "center",
+                justifyContent: "center",
+                height: 56,
+                gap: 3,
+                borderRadius: 30,
+                backgroundColor: active ? "#D2F6EA" : "transparent",
+              }}
             >
               {i === 2 ? (
-                <Nemo size={39} mood="idle" />
-              ) : (
-                <View
-                  style={{
-                    padding: 7,
-                    paddingHorizontal: 13,
-                    borderRadius: 22,
-                    backgroundColor: active ? mint : "transparent",
-                  }}
-                >
-                  <Icon size={21} color={active ? teal : muted} />
+                <View style={{ height: 24, justifyContent: "flex-end" }}>
+                  <Nemo size={44} mood="idle" />
                 </View>
+              ) : (
+                <Icon color={active ? teal : muted} size={22} />
               )}
-              <T size={12} b={active} color={active ? teal : muted}>
-                {t}
+              <T b={active} size={12} color={active ? teal : muted}>
+                {["Home", "Money", "Ask Nemo", "Me"][i]}
               </T>
             </Pressable>
           );
@@ -900,21 +1091,63 @@ export function Main(ctx: Ctx) {
       {panel === "import" && <Import {...ctx} close={() => M(null)} />}
       {panel && panel !== "import" && (
         <Sheet
-          close={() => M(null)}
+          close={() => {
+            if (!scanning) M(null);
+          }}
           title={
             {
               math: "Your monthly estimate",
+              voice: "Voice message",
+              receipt: "Add a receipt",
               payment: draft.id ? "Edit transaction" : "Record transaction",
               simulate: "Can I afford it?",
               budget: "Monthly limit",
               goal: "Savings goal",
               contribute: "Add savings",
               privacy: "Privacy and data",
-              history: "Conversations",
+              history: "Past chats",
               reminders: "Reminders",
             }[panel]
           }
         >
+          {panel === "voice" && (
+            <VoiceInput
+              question="Transcribe my chat message exactly"
+              chatMode
+              apply={(v) => {
+                W(v.transcript.slice(0, 500));
+                M(null);
+              }}
+            />
+          )}
+          {panel === "receipt" && (
+            <>
+              <View style={{ alignItems: "center" }}>
+                <Nemo size={126} />
+              </View>
+              <T b center size={21}>
+                Choose a receipt or payment screenshot.
+              </T>
+              <Box>
+                <T b>Before you send it</T>
+                <T>
+                  Gemini reads the image through your backend. Crop private
+                  details first. You can review every field before saving.
+                </T>
+              </Box>
+              {scanning ? (
+                <Busy />
+              ) : (
+                <Btn title="Choose a photo" on={receipt} />
+              )}
+              <Btn
+                disabled={scanning}
+                kind="soft"
+                title="Enter manually"
+                on={() => entry({ type: "Expense" })}
+              />
+            </>
+          )}
           {panel === "math" && (
             <>
               <T>Recorded cash flow</T>
@@ -941,12 +1174,44 @@ export function Main(ctx: Ctx) {
             <Entry
               initial={draft}
               done={async (r) => {
-                if (
-                  await write({
-                    rows: [r, ...s.rows.filter((x) => x.id !== r.id)],
-                  })
-                )
-                  H(r.date.slice(0, 7));
+                const commit = async () => {
+                  const rows = [r, ...s.rows.filter((x) => x.id !== r.id)];
+                  const threads =
+                    tab === "Nemo" && !draft.id
+                      ? [
+                          {
+                            id: thread,
+                            messages: [
+                              ...messages,
+                              { user: true, text: "Record " + r.name },
+                              {
+                                user: false,
+                                text:
+                                  r.date.slice(0, 7) +
+                                  "  ·  " +
+                                  cash(r.value) +
+                                  " · " +
+                                  r.name,
+                                entryId: r.id,
+                              },
+                            ].slice(-100),
+                          },
+                          ...s.threads.filter((t) => t.id !== thread),
+                        ].slice(0, 50)
+                      : s.threads;
+                  if (await write({ rows, threads })) {
+                    H(r.date.slice(0, 7));
+                    X(null);
+                    L("");
+                  }
+                };
+                if (!draft.id && s.rows.some((item) => same(item, r)))
+                  confirm(
+                    "A similar payment exists. Save another?",
+                    commit,
+                    "Save another",
+                  );
+                else await commit();
               }}
               remove={
                 draft.id
@@ -1089,7 +1354,7 @@ export function Main(ctx: Ctx) {
                 on={() => {
                   J(uid());
                   L("");
-                  X("");
+                  X(null);
                   W("");
                   nav("Nemo");
                 }}
@@ -1097,6 +1362,11 @@ export function Main(ctx: Ctx) {
               {s.threads.map((t) => (
                 <Box key={t.id}>
                   <T b>{t.messages[0]?.text}</T>
+                  <T size={13} color={muted}>
+                    {t.messages.at(-1)?.entryId
+                      ? entrySummary(s, t.messages.at(-1)!.entryId!)
+                      : t.messages.at(-1)?.text.slice(0, 110)}
+                  </T>
                   <Line>
                     <Btn
                       title="Continue"
@@ -1104,7 +1374,7 @@ export function Main(ctx: Ctx) {
                       on={() => {
                         J(t.id);
                         L("");
-                        X("");
+                        X(null);
                         W("");
                         nav("Nemo");
                       }}
@@ -1175,7 +1445,7 @@ export function Main(ctx: Ctx) {
               <T>
                 {demo
                   ? "Local preview uses device storage, without account encryption. Use fictional information. Restore sample data from the welcome screen to replace entries."
-                  : "Your account uses Supabase. Financial records, budgets and chat history are saved on your API server. The API processes PDFs in memory. Audio, recent chat text and financial summaries may be shared with Gemini when you use voice or chat."}
+                  : "Your account uses Supabase. Financial records, budgets and chat history are saved on your API server. The API processes PDFs in memory. Setup audio, chat and financial context may be shared with Gemini."}
               </T>
               <T>
                 Estimates depend on your records. No payments are executed.

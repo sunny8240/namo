@@ -68,7 +68,7 @@ export async function call(path: string, data?: unknown) {
   if (!session) throw Error("Live services require a configured account.");
   const form = data instanceof FormData,
     controller = new AbortController(),
-    timer = setTimeout(() => controller.abort(), 35000);
+    timer = setTimeout(() => controller.abort(), 95000);
   try {
     const r = await fetch(config.api.replace(/\/$/, "") + path, {
       method: data ? (path === "/workspace" ? "PUT" : "POST") : "GET",
@@ -110,7 +110,7 @@ export async function uploadFile<T extends object>(
   await source.copy(uploadFile);
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 35000);
+  const timer = setTimeout(() => controller.abort(), 95000);
   try {
     const result = await uploadFile.upload(
       config.api.replace(/\/$/, "") + path,
@@ -293,7 +293,7 @@ export async function connect(input: string) {
   )
     throw Error("Use your trusted HTTPS server origin.");
   const controller = new AbortController(),
-    timer = setTimeout(() => controller.abort(), 12000);
+    timer = setTimeout(() => controller.abort(), 95000);
   try {
     const response = await fetch(url.origin + "/client-config", {
       signal: controller.signal,

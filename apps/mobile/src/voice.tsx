@@ -1,10 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import {
-  AccessibilityInfo,
-  Pressable,
-  View,
-  AppState,
-} from "react-native";
+import { AccessibilityInfo, Pressable, View, AppState } from "react-native";
 import {
   AudioModule,
   RecordingPresets,
@@ -79,9 +74,11 @@ const moneyKeys = [
 
 export function VoiceInput({
   apply,
+  chatMode = false,
   question,
 }: {
   apply: (v: Voice) => void;
+  chatMode?: boolean;
   question: string;
 }) {
   const recorder = useAudioRecorder({
@@ -90,8 +87,16 @@ export function VoiceInput({
   });
   const native = useAudioRecorderState(recorder, 100);
   const [phase, setPhase] = useState<
-    "idle" | "permission" | "preparing" | "listening" | "recording" | "processing" |
-    "transcribing" | "reviewing" | "success" | "error"
+    | "idle"
+    | "permission"
+    | "preparing"
+    | "listening"
+    | "recording"
+    | "processing"
+    | "transcribing"
+    | "reviewing"
+    | "success"
+    | "error"
   >("idle");
   const [draft, setDraft] = useState<Voice>();
   const [error, setError] = useState("");
@@ -116,7 +121,10 @@ export function VoiceInput({
     }
     if (phase === "recording" || phase === "listening") {
       pulse.value = withRepeat(
-        withSequence(withTiming(1.18, { duration: 700 }), withTiming(1, { duration: 700 })),
+        withSequence(
+          withTiming(1.18, { duration: 700 }),
+          withTiming(1, { duration: 700 }),
+        ),
         -1,
         true,
       );
@@ -127,8 +135,7 @@ export function VoiceInput({
   }, [phase, reducedMotion]);
 
   useEffect(() => {
-    if (native.isRecording && phase !== "recording")
-      setPhase("recording");
+    if (native.isRecording && phase !== "recording") setPhase("recording");
   }, [native.isRecording, phase]);
 
   useEffect(() => {
@@ -161,10 +168,15 @@ export function VoiceInput({
       const permission = await AudioModule.requestRecordingPermissionsAsync();
       if (!permission.granted) throw Error("Microphone permission was denied.");
       setPhase("preparing");
-      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+      });
       await recorder.prepareToRecordAsync();
       setPhase("listening");
-      await new Promise((resolve) => setTimeout(resolve, reducedMotion ? 0 : 350));
+      await new Promise((resolve) =>
+        setTimeout(resolve, reducedMotion ? 0 : 350),
+      );
       recorder.record({ forDuration: 30 });
       setPhase("recording");
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -210,13 +222,14 @@ export function VoiceInput({
 
   const elapsed = Math.min(native.durationMillis || 0, 30000);
   const seconds = Math.floor(elapsed / 1000);
-  const timer = `${Math.floor(seconds / 60).toString().padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
+  const timer = `${Math.floor(seconds / 60)
+    .toString()
+    .padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
   const meter = native.metering;
-  const level = typeof meter === "number"
-    ? Math.max(0, Math.min(1, (meter + 60) / 60))
-    : 0;
+  const level =
+    typeof meter === "number" ? Math.max(0, Math.min(1, (meter + 60) / 60)) : 0;
   const bars = [0.35, 0.55, 0.75, 1, 0.7, 0.45, 0.65].map((base, i) =>
-    Math.max(3, (base * level * 34) + ((i % 2) * 2)),
+    Math.max(3, base * level * 34 + (i % 2) * 2),
   );
 
   if (draft) {
@@ -229,19 +242,41 @@ export function VoiceInput({
           set={(transcript) => setDraft({ ...draft, transcript })}
           multi
         />
-        {moneyKeys.map(([key, label]) =>
-          draft[key] != null ? (
-            <Money
-              key={key}
-              label={label}
-              v={Math.round((draft[key] as number) * 100)}
-              on={(v) => setDraft({ ...draft, [key]: v / 100 })}
-            />
-          ) : null,
-        )}
-        <Btn title="Use reviewed values" on={() => { apply(draft); setDraft(undefined); setPhase("success"); }} />
-        <Btn title="Record again" kind="soft" on={() => { setDraft(undefined); setPhase("idle"); }} />
-        <Btn title="Continue manually" kind="bare" on={() => { setDraft(undefined); setPhase("idle"); }} />
+        {!chatMode &&
+          moneyKeys.map(([key, label]) =>
+            draft[key] != null ? (
+              <Money
+                key={key}
+                label={label}
+                v={Math.round((draft[key] as number) * 100)}
+                on={(v) => setDraft({ ...draft, [key]: v / 100 })}
+              />
+            ) : null,
+          )}
+        <Btn
+          title={chatMode ? "Use message" : "Use reviewed values"}
+          on={() => {
+            apply(draft);
+            setDraft(undefined);
+            setPhase("success");
+          }}
+        />
+        <Btn
+          title="Record again"
+          kind="soft"
+          on={() => {
+            setDraft(undefined);
+            setPhase("idle");
+          }}
+        />
+        <Btn
+          title="Continue manually"
+          kind="bare"
+          on={() => {
+            setDraft(undefined);
+            setPhase("idle");
+          }}
+        />
       </Box>
     );
   }
@@ -254,12 +289,22 @@ export function VoiceInput({
         <>
           {phase === "error" && <T color="#B42318">{error}</T>}
           <Nemo mood="idle" />
-          <Btn title={phase === "error" ? "Retry recording" : "Record answer"} kind="soft" on={start} />
+          <Btn
+            title={phase === "error" ? "Retry recording" : "Record answer"}
+            kind="soft"
+            on={start}
+          />
         </>
       ) : (
         <>
           <Nemo mood={phase === "recording" ? "listen" : "think"} />
-          <View style={{ alignItems: "center", minHeight: 150, justifyContent: "center" }}>
+          <View
+            style={{
+              alignItems: "center",
+              minHeight: 150,
+              justifyContent: "center",
+            }}
+          >
             <Animated.View
               style={[
                 {
@@ -285,29 +330,62 @@ export function VoiceInput({
                 justifyContent: "center",
               }}
             >
-              <T color="#FFFFFF" b>{phase === "recording" ? "Finish" : "..."}</T>
+              <T color="#FFFFFF" b>
+                {phase === "recording" ? "Finish" : "..."}
+              </T>
             </Pressable>
           </View>
           {phase === "recording" && (
             <>
-              <T b center>I&apos;m listening...</T>
-              <T center>{timer} · {30 - seconds}s remaining</T>
-              <View style={{ height: 38, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5 }}>
+              <T b center>
+                I&apos;m listening...
+              </T>
+              <T center>
+                {timer} · {30 - seconds}s remaining
+              </T>
+              <View
+                style={{
+                  height: 38,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 5,
+                }}
+              >
                 {bars.map((height, i) => (
-                  <View key={i} style={{ width: 4, height, borderRadius: 2, backgroundColor: teal }} />
+                  <View
+                    key={i}
+                    style={{
+                      width: 4,
+                      height,
+                      borderRadius: 2,
+                      backgroundColor: teal,
+                    }}
+                  />
                 ))}
               </View>
               <Btn title="Finish recording" on={() => stop(false)} />
               <Btn title="Cancel recording" kind="bare" on={() => stop(true)} />
             </>
           )}
-          {phase !== "recording" && <T center>{{
-            permission: "Requesting microphone permission...",
-            preparing: "Preparing microphone...",
-            listening: "I'm listening...",
-            processing: "Preparing your recording...",
-            transcribing: "Understanding your answer...",
-          }[phase as "permission" | "preparing" | "listening" | "processing" | "transcribing"] || ""}</T>}
+          {phase !== "recording" && (
+            <T center>
+              {{
+                permission: "Requesting microphone permission...",
+                preparing: "Preparing microphone...",
+                listening: "I'm listening...",
+                processing: "Preparing your recording...",
+                transcribing: "Understanding your answer...",
+              }[
+                phase as
+                  | "permission"
+                  | "preparing"
+                  | "listening"
+                  | "processing"
+                  | "transcribing"
+              ] || ""}
+            </T>
+          )}
         </>
       )}
     </Box>

@@ -34,10 +34,10 @@ import * as Haptics from "expo-haptics";
 export const ink = "#123731",
   teal = "#08766B",
   muted = "#53716A",
-  bg = "#F2F7F4",
+  bg = "#E6F6F1",
   mint = "#C9F8E7",
   red = "#B63E43",
-  gold = "#FFE0A0";
+  gold = "#FFCD50";
 export function fail(e: unknown) {
   Alert.alert("Nemo", e instanceof Error ? e.message : "Please try again.");
 }
@@ -143,7 +143,10 @@ export function Field({
   set,
   hint = "",
   money = false,
+  onFocusChange,
   secret = false,
+  editable = true,
+  maxLength,
   multi = false,
 }: {
   label: string;
@@ -151,7 +154,10 @@ export function Field({
   set: (v: string) => void;
   hint?: string;
   money?: boolean;
+  onFocusChange?: (focused: boolean) => void;
   secret?: boolean;
+  editable?: boolean;
+  maxLength?: number;
   multi?: boolean;
 }) {
   const [visible, show] = useState(false);
@@ -174,6 +180,10 @@ export function Field({
       >
         {money && <T color={muted}>₹</T>}
         <TextInput
+          onFocus={() => onFocusChange?.(true)}
+          onBlur={() => onFocusChange?.(false)}
+          editable={editable}
+          maxLength={maxLength}
           accessibilityLabel={label}
           value={v}
           onChangeText={set}
@@ -333,7 +343,8 @@ export function Nemo({
   mood = "wave",
 }: {
   size?: number;
-  mood?: "wave" | "think" | "listen" | "cheer" | "sad" | "idle";
+  mood?:
+    "hide" | "jar" | "wave" | "think" | "listen" | "cheer" | "sad" | "idle";
 }) {
   const bob = useSharedValue(0),
     [blink, close] = useState(false);
@@ -386,7 +397,7 @@ export function Nemo({
         <Path d="M33 84Q5 87 10 110Q20 124 39 103" fill="#4CD8C2" />
         <Path
           d={
-            mood === "wave" || mood === "cheer"
+            mood === "wave"
               ? "M119 72Q142 37 152 56Q160 80 128 99"
               : "M126 82Q157 91 149 110Q136 123 122 98"
           }
@@ -412,7 +423,7 @@ export function Nemo({
               ry="6"
               fill="#FFA799"
             />
-            {blink || mood === "cheer" ? (
+            {blink || mood === "jar" || mood === "hide" || mood === "cheer" ? (
               <Path
                 d={"M" + (x - 8) + " 81q8 -11 16 0"}
                 stroke={ink}
@@ -449,6 +460,69 @@ export function Nemo({
           d="M129 10L132 20L142 23L132 26L129 36L126 26L116 23L126 20Z"
           fill="#FFBE51"
         />
+        {mood === "hide" &&
+          [54, 106].map((x) => (
+            <Ellipse
+              key={x}
+              cx={x}
+              cy="81"
+              rx="20"
+              ry="19"
+              fill="url(#body)"
+              stroke="#5ECCB9"
+              strokeWidth="1.5"
+            />
+          ))}
+        {mood === "jar" && (
+          <>
+            <Path
+              d="M107 10l4 -8m10 14 9 -8m-4 17 12 -1"
+              stroke="#FFD45A"
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <Path d="M71 92 Q80 95 89 92 Q81 109 71 92" fill="#60253C" />
+            <Path
+              d="M68 109 Q56 112 57 127L58 140 Q60 153 82 153 Q105 153 106 140L106 124 Q106 113 96 109Z"
+              fill="#FFF4C1"
+              stroke="white"
+              strokeWidth={2}
+            />
+            {[69, 80, 92].map((x) => (
+              <Circle
+                key={x}
+                cx={x}
+                cy={x === 80 ? 136 : 132}
+                r="10"
+                fill="#FFB532"
+                stroke="#FFDA77"
+                strokeWidth={3}
+              />
+            ))}
+            <Path
+              d="M64 104Q82 98 99 104L99 112Q82 118 64 112Z"
+              fill="#FFBD38"
+            />
+            <Ellipse cx="81" cy="104" rx="17" ry="4" fill="#FFE386" />
+            <Path
+              d="M76 104h11"
+              stroke="#A06C1D"
+              strokeWidth={2}
+              strokeLinecap="round"
+            />
+            {[57, 107].map((x) => (
+              <Ellipse
+                key={x}
+                cx={x}
+                cy="120"
+                rx="12"
+                ry="11"
+                fill="url(#body)"
+              />
+            ))}
+            <Path d="M23 114l3 8 7 2-7 2-3 8-2-8-8-2 8-2Z" fill="#FFD45A" />
+          </>
+        )}
         {mood === "listen" && (
           <Path
             d="M144 51Q156 66 145 83"
@@ -472,7 +546,7 @@ export const styles = StyleSheet.create({
   button: {
     minHeight: 50,
     paddingHorizontal: 13,
-    borderRadius: 16,
+    borderRadius: 28,
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
