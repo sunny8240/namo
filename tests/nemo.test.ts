@@ -147,6 +147,16 @@ test("HTTP authentication, user isolation, conflicts, chat and statement upload"
       "http://127.0.0.1:" +
       (server.address() as { port: number }).port +
       "/api/v1/";
+    const health = await fetch(new URL("/health", url));
+    const service = await health.json();
+    assert.equal(service.apiVersion, "money-1");
+    assert.equal(typeof service.geminiConfigured, "boolean");
+    assert.deepEqual(Object.keys(service).sort(), [
+      "apiVersion",
+      "features",
+      "geminiConfigured",
+      "ok",
+    ]);
     const headers = {
       authorization: "Bearer a",
       "Content-Type": "application/json",

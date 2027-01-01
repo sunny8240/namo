@@ -122,7 +122,14 @@ export function createApp(
     }
     res.json({ auth: env.SUPABASE_URL, publish });
   });
-  app.get("/health", (_, res) => res.json({ ok: true }));
+  app.get("/health", (_, res) =>
+    res.set("Cache-Control", "no-store").json({
+      ok: true,
+      apiVersion: "money-1",
+      features: ["receipt-review", "linked-entries"],
+      geminiConfigured: Boolean(env.GEMINI_MODEL && env.GEMINI_API_KEY),
+    }),
+  );
   app.use("/api/v1", rateLimit({ limit: 120, windowMs: 60000 }), api);
   api.use(async (req, res, next) => {
     const token = req.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
@@ -268,20 +275,16 @@ export function createApp(
       );
       const draft = receiptDraft.safeParse(result);
       if (!draft.success) {
-        res
-          .status(422)
-          .json({
-            error: "Could not read a clear INR total. Enter it manually.",
-          });
+        res.status(422).json({
+          error: "Could not read a clear INR total. Enter it manually.",
+        });
         return;
       }
       res.json(draft.data);
     } catch {
-      res
-        .status(503)
-        .json({
-          error: "Receipt reading unavailable. Enter manually or retry.",
-        });
+      res.status(503).json({
+        error: "Receipt reading unavailable. Enter manually or retry.",
+      });
     }
   });
   api.post("/chat", async (req, res) => {
