@@ -156,7 +156,12 @@ test("HTTP authentication, user isolation, conflicts, chat and statement upload"
       "features",
       "geminiConfigured",
       "ok",
+      "startupChecks",
     ]);
+    assert.deepEqual(service.startupChecks, {
+      gemini: "pending",
+      auth: "pending",
+    });
     const headers = {
       authorization: "Bearer a",
       "Content-Type": "application/json",
