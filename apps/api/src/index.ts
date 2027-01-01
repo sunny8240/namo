@@ -59,7 +59,8 @@ async function identify(token: string) {
     },
     signal: AbortSignal.timeout(9000),
   });
-  if (!response.ok) return null;
+  if (response.status === 401 || response.status === 403) return null;
+  if (!response.ok) throw Error("Auth unavailable");
   return z
     .string()
     .uuid()
@@ -96,40 +97,8 @@ async function model(prompt: string, audio?: Express.Multer.File) {
       }),
     },
   );
-  if (!r.ok) throw new Error("Model unavailable", { cause: r.status });
+  if (!r.ok) throw Error("Model unavailable");
   return JSON.parse((await r.json()).candidates[0].content.parts[0].text);
-}
-// Deployment smoke checks use synthetic input only. Public requests never initiate provider calls.
-const startupChecks = { gemini: "pending", auth: "pending" };
-async function checkProviders() {
-  try {
-    const url = new URL("/auth/v1/settings", env.SUPABASE_URL);
-    const r = await fetch(url, {
-      headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY! },
-      signal: AbortSignal.timeout(12000),
-    });
-    startupChecks.auth = !r.ok
-      ? "http-" + r.status
-      : (await r.json()).external?.email === true
-        ? "ready"
-        : "email-disabled";
-  } catch {
-    startupChecks.auth = "unreachable";
-  }
-}
-async function checkGemini() {
-  try {
-    const reply = await model(
-      'Classify this fictional question as purchase, category or overview: "Can I buy headphones for 8000 rupees?" Reply with JSON containing only the key topic.',
-    );
-    startupChecks.gemini =
-      reply?.topic === "purchase" ? "ready" : "unexpected-response";
-  } catch (e) {
-    startupChecks.gemini =
-      e instanceof Error && typeof e.cause === "number"
-        ? "http-" + e.cause
-        : "unavailable";
-  }
 }
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -158,7 +127,6 @@ export function createApp(
     res.set("Cache-Control", "no-store").json({
       ok: true,
       apiVersion: "money-1",
-      startupChecks,
       features: ["receipt-review", "linked-entries"],
       geminiConfigured: Boolean(env.GEMINI_MODEL && env.GEMINI_API_KEY),
     }),
@@ -166,7 +134,15 @@ export function createApp(
   app.use("/api/v1", rateLimit({ limit: 120, windowMs: 60000 }), api);
   api.use(async (req, res, next) => {
     const token = req.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
-    const owner = token ? await auth(token) : null;
+    let owner;
+    try {
+      owner = token ? await auth(token) : null;
+    } catch {
+      res
+        .status(503)
+        .json({ error: "Sign-in service unavailable. Retry shortly." });
+      return;
+    }
     if (!owner) {
       res.status(401).json({ error: "Sign in again." });
       return;
@@ -414,8 +390,6 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     if (!env[k]) throw Error("Configure " + k + " in apps/api/.env");
   await mongoose.connect(env.MONGODB_URI!);
   await Workspace.init();
-  void checkProviders();
-  void checkGemini();
   createApp().listen(Number(env.PORT || 4000), () =>
     console.log("Nemo API ready"),
   );

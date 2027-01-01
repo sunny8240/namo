@@ -135,7 +135,10 @@ test("HTTP authentication, user isolation, conflicts, chat and statement upload"
   let classification: unknown = { topic: "category", category: "Housing" };
   const server = createApp(
     repo,
-    async (token) => (["a", "b"].includes(token) ? token : null),
+    async (token) => {
+      if (token === "outage") throw Error("Provider unavailable");
+      return ["a", "b"].includes(token) ? token : null;
+    },
     async (prompt) => {
       prompts.push(prompt);
       return classification;
@@ -147,6 +150,10 @@ test("HTTP authentication, user isolation, conflicts, chat and statement upload"
       "http://127.0.0.1:" +
       (server.address() as { port: number }).port +
       "/api/v1/";
+    const outage = await fetch(url + "workspace", {
+      headers: { authorization: "Bearer outage" },
+    });
+    assert.equal(outage.status, 503);
     const health = await fetch(new URL("/health", url));
     const service = await health.json();
     assert.equal(service.apiVersion, "money-1");
@@ -156,12 +163,7 @@ test("HTTP authentication, user isolation, conflicts, chat and statement upload"
       "features",
       "geminiConfigured",
       "ok",
-      "startupChecks",
     ]);
-    assert.deepEqual(service.startupChecks, {
-      gemini: "pending",
-      auth: "pending",
-    });
     const headers = {
       authorization: "Bearer a",
       "Content-Type": "application/json",
